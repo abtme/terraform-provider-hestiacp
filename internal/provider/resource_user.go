@@ -163,6 +163,30 @@ func (r *UserResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		}
 	}
 
+	// first_name and package are Optional+Computed, so the plan value is
+	// unknown when unset in config - only act on a concrete, changed value.
+	// Without these the plan was written to state while HestiaCP kept the old
+	// value, leaving a permanent diff on every later plan.
+	if !plan.FirstName.IsUnknown() && !plan.FirstName.IsNull() && !plan.FirstName.Equal(state.FirstName) {
+		if err := r.client.UpdateUserName(username, plan.FirstName.ValueString()); err != nil {
+			resp.Diagnostics.AddError("Error updating user first name", err.Error())
+			return
+		}
+	}
+
+	if !plan.Package.IsUnknown() && !plan.Package.IsNull() && !plan.Package.Equal(state.Package) {
+		if err := r.client.UpdateUserPackage(username, plan.Package.ValueString()); err != nil {
+			resp.Diagnostics.AddError("Error updating user package", err.Error())
+			return
+		}
+	}
+
+	if plan.FirstName.IsUnknown() {
+		plan.FirstName = state.FirstName
+	}
+	if plan.Package.IsUnknown() {
+		plan.Package = state.Package
+	}
 	plan.ID = state.ID
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }

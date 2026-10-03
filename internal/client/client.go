@@ -316,6 +316,22 @@ func (c *Client) UpdateUserEmail(username, newEmail string) error {
 	return checkRC(rc)
 }
 
+func (c *Client) UpdateUserName(username, firstName string) error {
+	rc, err := c.do("v-change-user-name", username, firstName)
+	if err != nil {
+		return err
+	}
+	return checkRC(rc)
+}
+
+func (c *Client) UpdateUserPackage(username, pkg string) error {
+	rc, err := c.do("v-change-user-package", username, pkg)
+	if err != nil {
+		return err
+	}
+	return checkRC(rc)
+}
+
 func (c *Client) DeleteUser(username string) error {
 	rc, err := c.do("v-delete-user", username)
 	if err != nil {
