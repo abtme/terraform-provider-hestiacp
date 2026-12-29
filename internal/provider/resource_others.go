@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/abtme/terraform-provider-hestiacp/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -14,7 +15,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/abtme/terraform-provider-hestiacp/internal/client"
 )
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -22,6 +22,7 @@ import (
 // ═══════════════════════════════════════════════════════════════════════════
 
 var _ resource.Resource = &DatabaseResource{}
+var _ resource.ResourceWithImportState = &DatabaseResource{}
 
 func NewDatabaseResource() resource.Resource { return &DatabaseResource{} }
 
@@ -101,13 +102,49 @@ func (r *DatabaseResource) Read(ctx context.Context, req resource.ReadRequest, r
 		resp.State.RemoveResource(ctx)
 		return
 	}
+	dbUser, ok := strings.CutPrefix(db.DbUser, state.User.ValueString()+"_")
+	if !ok || dbUser == "" {
+		resp.Diagnostics.AddError("Error reading database", "The database username does not have the expected HestiaCP user prefix.")
+		return
+	}
+	state.DbUser = types.StringValue(dbUser)
 	state.DbType = types.StringValue(db.Type)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
+func (r *DatabaseResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	parts := strings.Split(req.ID, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.TrimSpace(parts[0]) != parts[0] || strings.TrimSpace(parts[1]) != parts[1] {
+		resp.Diagnostics.AddError("Invalid import ID", "Expected format: user/database_name, where database_name omits the user prefix.")
+		return
+	}
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("user"), parts[0])...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("db_name"), parts[1])...)
+}
+
 func (r *DatabaseResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan DatabaseResourceModel
+	var state DatabaseResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if !plan.DbType.Equal(state.DbType) {
+		resp.Diagnostics.AddError("Error updating database", "Changing the database type is not supported.")
+		return
+	}
+	if !plan.DbPassword.Equal(state.DbPassword) {
+		if plan.DbPassword.IsNull() || plan.DbPassword.IsUnknown() {
+			resp.Diagnostics.AddError("Error updating database password", "The new database password must be known.")
+			return
+		}
+		if err := r.client.UpdateDatabasePassword(state.User.ValueString(), state.DbName.ValueString(), plan.DbPassword.ValueString()); err != nil {
+			resp.Diagnostics.AddError("Error updating database password", err.Error())
+			return
+		}
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 

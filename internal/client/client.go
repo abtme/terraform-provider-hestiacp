@@ -494,6 +494,14 @@ func (c *Client) ReadDatabase(user, dbName string) (*Database, error) {
 	return &db, nil
 }
 
+func (c *Client) UpdateDatabasePassword(user, dbName, password string) error {
+	rc, err := c.do("v-change-database-password", user, user+"_"+dbName, password)
+	if err != nil {
+		return err
+	}
+	return checkRC(rc)
+}
+
 func (c *Client) DeleteDatabase(user, dbName string) error {
 	fullName := user + "_" + dbName
 	rc, err := c.do("v-delete-database", user, fullName)
