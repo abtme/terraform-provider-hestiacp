@@ -3,16 +3,19 @@ package provider
 import (
 	"context"
 	"fmt"
+	"strings"
 
+	"github.com/abtme/terraform-provider-hestiacp/internal/client"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/abtme/terraform-provider-hestiacp/internal/client"
 )
 
 var _ resource.Resource = &CronJobResource{}
+var _ resource.ResourceWithImportState = &CronJobResource{}
 
 func NewCronJobResource() resource.Resource { return &CronJobResource{} }
 
@@ -125,6 +128,17 @@ func (r *CronJobResource) Read(ctx context.Context, req resource.ReadRequest, re
 	state.Wday = types.StringValue(job.Wday)
 	state.Command = types.StringValue(job.Command)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+}
+
+func (r *CronJobResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	parts := strings.Split(req.ID, "/")
+	if len(parts) != 2 || parts[0] == "" || strings.TrimSpace(parts[0]) != parts[0] || parts[1] == "" || strings.Trim(parts[1], "0123456789") != "" {
+		resp.Diagnostics.AddError("Invalid import ID", "Expected format: user/job_id, where job_id is the numeric HestiaCP cron job ID.")
+		return
+	}
+
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("user"), parts[0])...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), parts[1])...)
 }
 
 func (r *CronJobResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
